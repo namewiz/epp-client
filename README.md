@@ -129,6 +129,9 @@ new EppClientConfig(options)
 | `rejectUnauthorized` | `boolean` | `false` | Set to `true` to validate TLS certificates. |
 | `defaultTimeout` | `number` | `60000` | Timeout in milliseconds for connecting (TCP + TLS handshake) and for each command. `0` disables it. |
 | `maxFrameSize` | `number` | `16777216` | Largest response payload in bytes (16 MiB). A frame whose length header is larger, or smaller than the 4-byte header itself, closes the connection and fails pending commands. |
+| `ca` | `string \| Buffer \| Array` | system CAs | PEM CA certificate(s) to trust for the server, e.g. a test registry's own CA. Use with `rejectUnauthorized: true`. |
+| `cert` | `string \| Buffer \| Array` | none | PEM client certificate, for registries that require TLS client authentication. Needs `key`. |
+| `key` | `string \| Buffer \| Array` | none | PEM private key for `cert`. |
 
 `EppClientConfig#validate()` returns `null` when the configuration is usable or an `Error` describing the first issue. Use `EppClient#configure()` to produce a new configuration instance with updated values.
 

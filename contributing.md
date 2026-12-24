@@ -167,6 +167,18 @@ logger.verbose("Detailed debug info");
 npm test
 ```
 
+### Integration Tests
+
+`test/integration/` runs the client end to end over TLS against [epp-test](https://github.com/riftcell/epp-test)'s mock EPP server, a stateful in-memory registry in the `riftcell/epp-mock` Docker image. The tests cover the session, domain, contact, host, transfer and poll commands, plus wire faults (split writes and malformed frames). They need Docker and are skipped when no mock is running, so `npm test` is unaffected; CI runs them in a separate job.
+
+```bash
+eval "$(test/integration/mock.sh up)"   # start the mock and export its settings
+npm run test:integration
+test/integration/mock.sh down
+```
+
+The tests keep certificate verification on: `mock.sh` downloads the CA the mock generates at startup and passes it as the `ca` option.
+
 ### Manual Testing
 
 Test your changes with real EPP servers (use test/OT&E environments):

@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --env-file-if-exists=.env.test --test test/*.test.js",
     "test:watch": "node --env-file-if-exists=.env.test --test --watch test/*.test.js",
-    "test:coverage": "npm run build && node --env-file-if-exists=.env.test --test --experimental-test-coverage test/*.test.js"
+    "test:coverage": "npm run build && node --env-file-if-exists=.env.test --test --experimental-test-coverage test/*.test.js",
+    "test:integration": "npm run build && node --test --test-concurrency=1 test/integration/*.test.js"
   },
   "type": "module",
   "main": "dist/index.js",

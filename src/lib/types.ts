@@ -8,6 +8,10 @@ import { z } from "zod";
 // Configuration Schemas
 // ========================================
 
+// A PEM value: a string, a Buffer, or several of either (tls.connect accepts all of them).
+const PemValueSchema = z.union([z.string(), z.instanceof(Buffer)]);
+const PemSchema = z.union([PemValueSchema, z.array(PemValueSchema)]);
+
 export const EppClientConfigOptionsSchema = z.object({
   host: z.string({ invalid_type_error: "Host must be a string" })
     .describe("EPP server hostname or IP address")
@@ -31,6 +35,15 @@ export const EppClientConfigOptionsSchema = z.object({
     .positive({ message: "maxFrameSize must be positive" })
     .describe("Largest EPP response payload in bytes the client accepts; larger frames close the connection")
     .optional(),
+  ca: PemSchema
+    .describe("PEM CA certificate(s) to trust for the server, instead of the system store")
+    .optional(),
+  cert: PemSchema
+    .describe("PEM client certificate, for registries that require TLS client authentication")
+    .optional(),
+  key: PemSchema
+    .describe("PEM private key for cert")
+    .optional(),
 });
 
 export type EppClientConfigOptions = z.infer<typeof EppClientConfigOptionsSchema>;
@@ -45,6 +58,9 @@ export const TlsOptionsSchema = z.object({
     .describe("EPP server port number"),
   rejectUnauthorized: z.boolean({ required_error: "rejectUnauthorized is required", invalid_type_error: "rejectUnauthorized must be a boolean" })
     .describe("Whether to reject unauthorized TLS certificates"),
+  ca: PemSchema.optional(),
+  cert: PemSchema.optional(),
+  key: PemSchema.optional(),
 });
 
 export type TlsOptions = z.infer<typeof TlsOptionsSchema>;

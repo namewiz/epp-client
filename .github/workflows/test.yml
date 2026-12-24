@@ -16,3 +16,24 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm test
+
+  # End-to-end tests against a stateful mock EPP registry over TLS
+  # (riftcell/epp-mock from https://github.com/riftcell/epp-test). They need
+  # Docker, so they run here and not in npm test.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.x
+      - run: npm ci
+      - name: Start the mock EPP server
+        run: test/integration/mock.sh up | sed 's/^export //' >> "$GITHUB_ENV"
+      - run: npm run test:integration
+      - name: Mock server log
+        if: failure()
+        run: docker logs epp-client-mock
+      - name: Stop the mock EPP server
+        if: always()
+        run: test/integration/mock.sh down

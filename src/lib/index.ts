@@ -139,6 +139,9 @@ export class EppClientConfig {
   rejectUnauthorized: boolean;
   defaultTimeout: number;
   maxFrameSize: number;
+  ca?: TlsOptions["ca"];
+  cert?: TlsOptions["cert"];
+  key?: TlsOptions["key"];
 
   constructor({
     host = "",
@@ -146,12 +149,18 @@ export class EppClientConfig {
     rejectUnauthorized = false,
     defaultTimeout = 60000,
     maxFrameSize = DEFAULT_MAX_FRAME_SIZE,
+    ca,
+    cert,
+    key,
   }: EppClientConfigOptions = {}) {
     this.host = host ?? process.env.EPP_HOST ?? "";
     this.port = port ?? (Number(process.env.EPP_PORT) || 700);
     this.rejectUnauthorized = rejectUnauthorized;
     this.defaultTimeout = defaultTimeout;
     this.maxFrameSize = maxFrameSize;
+    this.ca = ca;
+    this.cert = cert;
+    this.key = key;
   }
 
   clone(overrides: Partial<EppClientConfigOptions> = {}): EppClientConfig {
@@ -161,6 +170,9 @@ export class EppClientConfig {
       rejectUnauthorized: overrides.rejectUnauthorized ?? this.rejectUnauthorized,
       defaultTimeout: overrides.defaultTimeout ?? this.defaultTimeout,
       maxFrameSize: overrides.maxFrameSize ?? this.maxFrameSize,
+      ca: overrides.ca ?? this.ca,
+      cert: overrides.cert ?? this.cert,
+      key: overrides.key ?? this.key,
     });
   }
 
@@ -187,6 +199,10 @@ export class EppClientConfig {
       );
     }
 
+    if (Boolean(this.cert) !== Boolean(this.key)) {
+      return new Error('The "cert" and "key" options must be given together.');
+    }
+
     return null;
   }
 
@@ -195,6 +211,9 @@ export class EppClientConfig {
       host: this.host,
       port: this.port,
       rejectUnauthorized: this.rejectUnauthorized,
+      ...(this.ca !== undefined && { ca: this.ca }),
+      ...(this.cert !== undefined && { cert: this.cert }),
+      ...(this.key !== undefined && { key: this.key }),
     };
   }
 }
