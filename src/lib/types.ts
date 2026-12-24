@@ -26,6 +26,11 @@ export const EppClientConfigOptionsSchema = z.object({
     .nonnegative({ message: "Default timeout must be non-negative" })
     .describe("Default timeout in milliseconds for EPP commands")
     .optional(),
+  maxFrameSize: z.number({ invalid_type_error: "maxFrameSize must be a number" })
+    .int({ message: "maxFrameSize must be an integer" })
+    .positive({ message: "maxFrameSize must be positive" })
+    .describe("Largest EPP response payload in bytes the client accepts; larger frames close the connection")
+    .optional(),
 });
 
 export type EppClientConfigOptions = z.infer<typeof EppClientConfigOptionsSchema>;

@@ -128,6 +128,7 @@ new EppClientConfig(options)
 | `port` | `number` | `700` | TCP port to connect to. |
 | `rejectUnauthorized` | `boolean` | `false` | Set to `true` to validate TLS certificates. |
 | `defaultTimeout` | `number` | `60000` | Timeout in milliseconds for connecting (TCP + TLS handshake) and for each command. `0` disables it. |
+| `maxFrameSize` | `number` | `16777216` | Largest response payload in bytes (16 MiB). A frame whose length header is larger, or smaller than the 4-byte header itself, closes the connection and fails pending commands. |
 
 `EppClientConfig#validate()` returns `null` when the configuration is usable or an `Error` describing the first issue. Use `EppClient#configure()` to produce a new configuration instance with updated values.
 

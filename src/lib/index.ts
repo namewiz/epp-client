@@ -126,22 +126,32 @@ const DEFAULT_SERVICES = [
   // "urn:ietf:params:xml:ns:host-1.0", // host commands aren't applicable to all registries.
 ];
 
+// RFC 5734 sets no upper bound on a frame. 16 MiB is far above any real registry
+// response and keeps a bad length header from buffering gigabytes.
+export const DEFAULT_MAX_FRAME_SIZE = 16 * 1024 * 1024;
+
+// The 4-byte length header counts itself (RFC 5734 section 4).
+const FRAME_HEADER_SIZE = 4;
+
 export class EppClientConfig {
   host: string;
   port: number;
   rejectUnauthorized: boolean;
   defaultTimeout: number;
+  maxFrameSize: number;
 
   constructor({
     host = "",
     port = 700,
     rejectUnauthorized = false,
     defaultTimeout = 60000,
+    maxFrameSize = DEFAULT_MAX_FRAME_SIZE,
   }: EppClientConfigOptions = {}) {
     this.host = host ?? process.env.EPP_HOST ?? "";
     this.port = port ?? (Number(process.env.EPP_PORT) || 700);
     this.rejectUnauthorized = rejectUnauthorized;
     this.defaultTimeout = defaultTimeout;
+    this.maxFrameSize = maxFrameSize;
   }
 
   clone(overrides: Partial<EppClientConfigOptions> = {}): EppClientConfig {
@@ -150,6 +160,7 @@ export class EppClientConfig {
       port: overrides.port ?? this.port,
       rejectUnauthorized: overrides.rejectUnauthorized ?? this.rejectUnauthorized,
       defaultTimeout: overrides.defaultTimeout ?? this.defaultTimeout,
+      maxFrameSize: overrides.maxFrameSize ?? this.maxFrameSize,
     });
   }
 
@@ -167,6 +178,12 @@ export class EppClientConfig {
     if (!Number.isInteger(this.defaultTimeout) || this.defaultTimeout < 0) {
       return new Error(
         'The "defaultTimeout" option must be a non-negative integer.'
+      );
+    }
+
+    if (!Number.isInteger(this.maxFrameSize) || this.maxFrameSize <= 0) {
+      return new Error(
+        'The "maxFrameSize" option must be a positive integer.'
       );
     }
 
@@ -188,6 +205,7 @@ export class EppClient extends EventEmitter {
   private _buffer: Buffer = Buffer.alloc(0);
   private _pending: Map<string, SettleFunction> = new Map();
   private _pendingHello: SettleFunction[] = [];
+  private _draining: boolean = false;
   private _connected: boolean = false;
   private _transactionIdCounter: number = 0;
 
@@ -1190,34 +1208,74 @@ export class EppClient extends EventEmitter {
   // ========================================
 
   private async _handleData(chunk: Buffer): Promise<void> {
-    this._buffer = Buffer.concat([this._buffer, chunk]);
+    this._buffer =
+      this._buffer.length > 0 ? Buffer.concat([this._buffer, chunk]) : chunk;
 
-    while (this._buffer.length >= 4) {
-      const messageLength = this._buffer.readUInt32BE(0);
-
-      if (this._buffer.length < messageLength) {
-        return;
-      }
-
-      const payload = this._buffer.subarray(4, messageLength);
-      this._buffer = this._buffer.subarray(messageLength);
-      const xml = payload
-        .toString("utf8")
-        .replace(/\u0000/g, "")
-        .trim();
-
-      if (!xml) {
-        continue;
-      }
-
-      this.emit("received", { xml });
-
-      const processingResult = await this._processIncomingXml(xml);
-
-      if (processingResult instanceof Error) {
-        this._emitError(processingResult);
-      }
+    // Each chunk arrives as its own call, and parsing a frame awaits. Only one
+    // call drains the buffer at a time, so frames are handled in arrival order;
+    // a chunk that arrives meanwhile is picked up by the running loop.
+    if (this._draining) {
+      return;
     }
+
+    this._draining = true;
+
+    try {
+      while (this._buffer.length >= FRAME_HEADER_SIZE) {
+        const messageLength = this._buffer.readUInt32BE(0);
+        const frameError = this._checkFrameLength(messageLength);
+
+        if (frameError) {
+          // The stream cannot be resynchronised after a bad length header.
+          this._buffer = Buffer.alloc(0);
+          this._handleSocketError(frameError);
+          return;
+        }
+
+        if (this._buffer.length < messageLength) {
+          return;
+        }
+
+        const payload = this._buffer.subarray(FRAME_HEADER_SIZE, messageLength);
+        this._buffer = this._buffer.subarray(messageLength);
+        const xml = payload
+          .toString("utf8")
+          .replace(/\u0000/g, "")
+          .trim();
+
+        if (!xml) {
+          continue;
+        }
+
+        this.emit("received", { xml });
+
+        const processingResult = await this._processIncomingXml(xml);
+
+        if (processingResult instanceof Error) {
+          this._emitError(processingResult);
+        }
+      }
+    } finally {
+      this._draining = false;
+    }
+  }
+
+  private _checkFrameLength(messageLength: number): Error | null {
+    if (messageLength < FRAME_HEADER_SIZE) {
+      return new Error(
+        `Invalid EPP frame: length header ${messageLength} is smaller than the ${FRAME_HEADER_SIZE}-byte header itself.`
+      );
+    }
+
+    const payloadLength = messageLength - FRAME_HEADER_SIZE;
+
+    if (payloadLength > this._config.maxFrameSize) {
+      return new Error(
+        `Invalid EPP frame: ${payloadLength} bytes exceeds the maxFrameSize of ${this._config.maxFrameSize} bytes.`
+      );
+    }
+
+    return null;
   }
 
   private async _processIncomingXml(xml: string): Promise<Error | null> {
