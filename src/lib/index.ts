@@ -1323,6 +1323,18 @@ export class EppClient extends EventEmitter {
       return null;
     }
 
+    // A server that cannot parse a command answers without echoing a clTRID
+    // (RFC 5730 section 2.6), e.g. 2001. With exactly one command in flight
+    // that answer can only be for it, so it gets the server's error instead
+    // of waiting for its timeout.
+    if (!transactionId && !normalized.success && this._pending.size === 1) {
+      const [pendingId, settle] = this._pending.entries().next().value!;
+      this._pending.delete(pendingId);
+      this.emit("response", normalized);
+      settle(createCommandError(normalized));
+      return null;
+    }
+
     this.emit("response", normalized);
 
     if (!normalized.success) {
