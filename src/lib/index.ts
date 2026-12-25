@@ -2432,6 +2432,8 @@ function parseDomainInfo(
   const nameValue =
     extractMessage(infData?.["domain:name"] || infData?.name) || fallbackName;
 
+  const authNode = (infData?.["domain:authInfo"] || infData?.authInfo || {}) as Record<string, unknown>;
+
   // Parse contacts
   const contactNodes = ensureArray(
     infData?.["domain:contact"] || infData?.contact || []
@@ -2456,6 +2458,7 @@ function parseDomainInfo(
     upDate: updatedDate,
     exDate: expiryDate,
     trDate: transferDate,
+    authInfo: extractMessage(authNode["domain:pw"] || authNode.pw),
     dsData: parseDsData(secDnsInfData),
   };
 }

@@ -159,10 +159,11 @@ describe("Domain Commands", () => {
       const result = await client.infoDomain({ name: "example.com" });
       assert.equal(result.name, "example.com");
       assert.equal(result.registrant, "jd1234");
+      assert.equal(result.authInfo, "");
       assert.deepEqual(result.dsData, []);
     });
 
-    test("parses dsData from secDNS:infData extension", async () => {
+    test("parses the transfer code, and dsData from the secDNS:infData extension", async () => {
       const client = new EppClient({});
       client.sendCommand = async () => ({
         success: true,
@@ -170,6 +171,7 @@ describe("Domain Commands", () => {
           "domain:infData": {
             "domain:name": "example.com",
             "domain:registrant": "jd1234",
+            "domain:authInfo": { "domain:pw": "transfer-code" },
           },
         },
         extension: {
@@ -188,6 +190,7 @@ describe("Domain Commands", () => {
       assert.deepEqual(result.dsData, [
         { keyTag: 12345, alg: 8, digestType: 2, digest: "49FD46E6C4B45C55D4AC" },
       ]);
+      assert.equal(result.authInfo, "transfer-code");
     });
   });
 

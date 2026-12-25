@@ -484,6 +484,8 @@ export const DomainInfoResultSchema = z.object({
     .describe("Domain expiration date"),
   trDate: z.string()
     .describe("Date and time of the last transfer"),
+  authInfo: z.string()
+    .describe("Transfer code; empty unless the domain is sponsored by this account"),
   dsData: z.array(SecDnsDsDataSchema)
     .describe("DS records attached to the domain for DNSSEC (empty if unsigned)"),
 });
