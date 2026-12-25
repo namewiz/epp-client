@@ -7,9 +7,9 @@
     "prepack": "npm run build",
     "build:bundle": "esbuild dist/index.js --bundle --minify --outfile=dist/bundle.js --platform=node --format=esm",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --env-file=.env.test --test test/*.test.js",
-    "test:watch": "node --env-file=.env.test --test --watch test/*.test.js",
-    "test:coverage": "npm run build && node --env-file=.env.test --test --experimental-test-coverage test/*.test.js"
+    "test": "npm run build && node --env-file-if-exists=.env.test --test test/*.test.js",
+    "test:watch": "node --env-file-if-exists=.env.test --test --watch test/*.test.js",
+    "test:coverage": "npm run build && node --env-file-if-exists=.env.test --test --experimental-test-coverage test/*.test.js"
   },
   "type": "module",
   "main": "dist/index.js",
