@@ -1,0 +1,37 @@
+name: Publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing; no NPM_TOKEN needed
+concurrency:
+  group: publish
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x # trusted publishing needs npm >= 11.5.1
+          registry-url: https://registry.npmjs.org
+      # Bumping "version" in package.json is what triggers a release.
+      - name: Check whether this version is already on npm
+        id: check
+        run: |
+          version=$(node -p "require('./package.json').version")
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/epp-client/$version")
+          case "$status" in
+            200) echo "$version is already published"; echo "publish=false" >> "$GITHUB_OUTPUT" ;;
+            404) echo "$version is not published yet"; echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::npm registry returned $status"; exit 1 ;;
+          esac
+      - if: steps.check.outputs.publish == 'true'
+        run: npm ci
+      - if: steps.check.outputs.publish == 'true'
+        run: npm test
+      - if: steps.check.outputs.publish == 'true'
+        run: npm publish
