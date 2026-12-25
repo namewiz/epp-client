@@ -4,25 +4,42 @@
 
 import { z } from "zod";
 
+type TypeIssue = { code?: string; expected?: string; input?: unknown };
+
+// Integers use .refine(Number.isInteger): zod's .int() skips the range checks after it.
+
+// Separate messages for a value of the wrong type and a missing one.
+const typeError = (invalid: string, required?: string) => ({
+  error: ({ input }: TypeIssue) => (input === undefined ? required : invalid),
+});
+
+// Fallback for schemas without their own message, in zod 3's wording.
+const defaultTypeError = ({ code, expected, input }: TypeIssue) => {
+  if (code !== "invalid_type") return undefined;
+  if (input === undefined) return "Required";
+  const received = input === null ? "null" : Array.isArray(input) ? "array" : typeof input;
+  return `Expected ${expected}, received ${received}`;
+};
+
 // ========================================
 // Configuration Schemas
 // ========================================
 
 export const EppClientConfigOptionsSchema = z.object({
-  host: z.string({ invalid_type_error: "Host must be a string" })
+  host: z.string(typeError("Host must be a string"))
     .describe("EPP server hostname or IP address")
     .optional(),
-  port: z.number({ invalid_type_error: "Port must be a number" })
-    .int({ message: "Port must be an integer" })
+  port: z.number(typeError("Port must be a number"))
+    .refine(Number.isInteger, { message: "Port must be an integer" })
     .min(1, { message: "Port must be at least 1" })
     .max(65535, { message: "Port must be at most 65535" })
     .describe("EPP server port number (typically 700)")
     .optional(),
-  rejectUnauthorized: z.boolean({ invalid_type_error: "rejectUnauthorized must be a boolean" })
+  rejectUnauthorized: z.boolean(typeError("rejectUnauthorized must be a boolean"))
     .describe("Whether to reject unauthorized TLS certificates")
     .optional(),
-  defaultTimeout: z.number({ invalid_type_error: "Default timeout must be a number" })
-    .int({ message: "Default timeout must be an integer" })
+  defaultTimeout: z.number(typeError("Default timeout must be a number"))
+    .refine(Number.isInteger, { message: "Default timeout must be an integer" })
     .nonnegative({ message: "Default timeout must be non-negative" })
     .describe("Default timeout in milliseconds for EPP commands")
     .optional(),
@@ -31,14 +48,14 @@ export const EppClientConfigOptionsSchema = z.object({
 export type EppClientConfigOptions = z.infer<typeof EppClientConfigOptionsSchema>;
 
 export const TlsOptionsSchema = z.object({
-  host: z.string({ required_error: "Host is required", invalid_type_error: "Host must be a string" })
+  host: z.string(typeError("Host must be a string", "Host is required"))
     .describe("EPP server hostname or IP address"),
-  port: z.number({ required_error: "Port is required", invalid_type_error: "Port must be a number" })
-    .int({ message: "Port must be an integer" })
+  port: z.number(typeError("Port must be a number", "Port is required"))
+    .refine(Number.isInteger, { message: "Port must be an integer" })
     .min(1, { message: "Port must be at least 1" })
     .max(65535, { message: "Port must be at most 65535" })
     .describe("EPP server port number"),
-  rejectUnauthorized: z.boolean({ required_error: "rejectUnauthorized is required", invalid_type_error: "rejectUnauthorized must be a boolean" })
+  rejectUnauthorized: z.boolean(typeError("rejectUnauthorized must be a boolean", "rejectUnauthorized is required"))
     .describe("Whether to reject unauthorized TLS certificates"),
 });
 
@@ -49,11 +66,11 @@ export type TlsOptions = z.infer<typeof TlsOptionsSchema>;
 // ========================================
 
 export const SendCommandOptionsSchema = z.object({
-  transactionId: z.string({ invalid_type_error: "Transaction ID must be a string" })
+  transactionId: z.string(typeError("Transaction ID must be a string"))
     .describe("Client-generated unique identifier for tracking this command")
     .optional(),
-  timeout: z.number({ invalid_type_error: "Timeout must be a number" })
-    .int({ message: "Timeout must be an integer" })
+  timeout: z.number(typeError("Timeout must be a number"))
+    .refine(Number.isInteger, { message: "Timeout must be an integer" })
     .positive({ message: "Timeout must be a positive number" })
     .describe("Command timeout in milliseconds")
     .optional(),
@@ -99,12 +116,14 @@ export const CommandResultSchema = z.object({
     .describe("Server-generated transaction ID for this command")
     .nullable(),
   data: z.unknown()
-    .describe("Command-specific response data"),
+    .describe("Command-specific response data")
+    .optional(),
   queue: QueueInfoSchema
     .describe("Poll queue information if present")
     .nullable(),
   extension: z.unknown()
-    .describe("Registry-specific extension data"),
+    .describe("Registry-specific extension data")
+    .optional(),
   raw: z.string()
     .describe("Raw XML response from the server")
     .optional(),
@@ -128,16 +147,16 @@ export type CommandOutcome = CommandResult | Error;
 // ========================================
 
 export const LoginOptionsSchema = SendCommandOptionsSchema.extend({
-  username: z.string({ required_error: "Username is required", invalid_type_error: "Username must be a string" })
+  username: z.string(typeError("Username must be a string", "Username is required"))
     .min(1, { message: "Username is required" })
     .describe("Registrar account username"),
-  password: z.string({ required_error: "Password is required", invalid_type_error: "Password must be a string" })
+  password: z.string(typeError("Password must be a string", "Password is required"))
     .min(1, { message: "Password is required" })
     .describe("Registrar account password"),
-  services: z.array(z.string({ invalid_type_error: "Service URI must be a string" }), { invalid_type_error: "Services must be an array" })
+  services: z.array(z.string(typeError("Service URI must be a string")), typeError("Services must be an array"))
     .describe("EPP service namespace URIs to enable (e.g., domain, contact, host)")
     .optional(),
-  extensions: z.array(z.string({ invalid_type_error: "Extension URI must be a string" }), { invalid_type_error: "Extensions must be an array" })
+  extensions: z.array(z.string(typeError("Extension URI must be a string")), typeError("Extensions must be an array"))
     .describe("EPP extension namespace URIs to enable")
     .optional(),
 });
@@ -158,10 +177,10 @@ export type HelloOptions = z.infer<typeof HelloOptionsSchema>;
 
 export const CheckContactOptionsSchema = SendCommandOptionsSchema.extend({
   id: z.union([
-    z.string({ invalid_type_error: "Contact ID must be a string" }).min(1, { message: "Contact ID is required" }),
-    z.array(z.string({ invalid_type_error: "Contact ID must be a string" }).min(1, { message: "Contact ID cannot be empty" }), { invalid_type_error: "Contact IDs must be an array" })
+    z.string(typeError("Contact ID must be a string")).min(1, { message: "Contact ID is required" }),
+    z.array(z.string(typeError("Contact ID must be a string")).min(1, { message: "Contact ID cannot be empty" }), typeError("Contact IDs must be an array"))
       .min(1, { message: "At least one contact ID is required" })
-  ], { errorMap: () => ({ message: "Contact ID must be a string or an array of strings" }) })
+  ], { error: "Contact ID must be a string or an array of strings" })
     .describe("Contact ID or array of contact IDs to check availability"),
 });
 
@@ -180,40 +199,40 @@ export const ContactCheckResultSchema = z.object({
 export type ContactCheckResult = z.infer<typeof ContactCheckResultSchema>;
 
 export const CreateContactOptionsSchema = SendCommandOptionsSchema.extend({
-  id: z.string({ required_error: "Contact ID is required", invalid_type_error: "Contact ID must be a string" })
+  id: z.string(typeError("Contact ID must be a string", "Contact ID is required"))
     .min(1, { message: "Contact ID is required" })
     .describe("Unique identifier for the new contact"),
-  name: z.string({ required_error: "Contact name is required", invalid_type_error: "Contact name must be a string" })
+  name: z.string(typeError("Contact name must be a string", "Contact name is required"))
     .min(1, { message: "Contact name is required" })
     .describe("Full name of the contact"),
-  organisation: z.string({ invalid_type_error: "Organisation must be a string" })
+  organisation: z.string(typeError("Organisation must be a string"))
     .describe("Organization or company name")
     .optional(),
   addressLines: z.union([
-    z.array(z.string({ invalid_type_error: "Address line must be a string" }), { invalid_type_error: "Address lines must be an array" }),
-    z.string({ invalid_type_error: "Address must be a string" })
-  ], { errorMap: () => ({ message: "Address must be a string or an array of strings" }) })
+    z.array(z.string(typeError("Address line must be a string")), typeError("Address lines must be an array")),
+    z.string(typeError("Address must be a string"))
+  ], { error: "Address must be a string or an array of strings" })
     .describe("Street address line(s)")
     .optional(),
-  city: z.string({ required_error: "City is required", invalid_type_error: "City must be a string" })
+  city: z.string(typeError("City must be a string", "City is required"))
     .min(1, { message: "City is required" })
     .describe("City name"),
-  state: z.string({ invalid_type_error: "State must be a string" })
+  state: z.string(typeError("State must be a string"))
     .describe("State or province name")
     .optional(),
-  postcode: z.string({ invalid_type_error: "Postcode must be a string" })
+  postcode: z.string(typeError("Postcode must be a string"))
     .describe("Postal or ZIP code")
     .optional(),
-  country: z.string({ required_error: "Country code is required", invalid_type_error: "Country code must be a string" })
+  country: z.string(typeError("Country code must be a string", "Country code is required"))
     .length(2, { message: "Country code must be exactly 2 characters (ISO 3166-1 alpha-2)" })
     .describe("Two-letter ISO 3166-1 alpha-2 country code"),
-  phone: z.string({ invalid_type_error: "Phone must be a string" })
+  phone: z.string(typeError("Phone must be a string"))
     .describe("Phone number in E.164 format (e.g., +1.5551234567)")
     .optional(),
-  email: z.string({ required_error: "Email is required", invalid_type_error: "Email must be a string" })
+  email: z.string(typeError("Email must be a string", "Email is required"))
     .email({ message: "Invalid email address format" })
     .describe("Contact email address"),
-  authInfo: z.string({ invalid_type_error: "Auth info must be a string" })
+  authInfo: z.string(typeError("Auth info must be a string"))
     .describe("Authorization code for transfer operations")
     .optional(),
 });
@@ -221,7 +240,7 @@ export const CreateContactOptionsSchema = SendCommandOptionsSchema.extend({
 export type CreateContactOptions = z.infer<typeof CreateContactOptionsSchema>;
 
 export const InfoContactOptionsSchema = SendCommandOptionsSchema.extend({
-  id: z.string({ required_error: "Contact ID is required", invalid_type_error: "Contact ID must be a string" })
+  id: z.string(typeError("Contact ID must be a string", "Contact ID is required"))
     .min(1, { message: "Contact ID is required" })
     .describe("Contact ID to retrieve information for"),
 });
@@ -274,37 +293,37 @@ export const ContactInfoResultSchema = z.object({
 export type ContactInfoResult = z.infer<typeof ContactInfoResultSchema>;
 
 export const ContactChangeFieldsSchema = z.object({
-  name: z.string({ invalid_type_error: "Name must be a string" })
+  name: z.string(typeError("Name must be a string"))
     .describe("Updated full name of the contact")
     .optional(),
-  organisation: z.string({ invalid_type_error: "Organisation must be a string" })
+  organisation: z.string(typeError("Organisation must be a string"))
     .describe("Updated organization or company name")
     .optional(),
   addressLines: z.union([
-    z.array(z.string({ invalid_type_error: "Address line must be a string" }), { invalid_type_error: "Address lines must be an array" }),
-    z.string({ invalid_type_error: "Address must be a string" })
-  ], { errorMap: () => ({ message: "Address must be a string or an array of strings" }) })
+    z.array(z.string(typeError("Address line must be a string")), typeError("Address lines must be an array")),
+    z.string(typeError("Address must be a string"))
+  ], { error: "Address must be a string or an array of strings" })
     .describe("Updated street address line(s)")
     .optional(),
-  city: z.string({ invalid_type_error: "City must be a string" })
+  city: z.string(typeError("City must be a string"))
     .describe("Updated city name")
     .optional(),
-  state: z.string({ invalid_type_error: "State must be a string" })
+  state: z.string(typeError("State must be a string"))
     .describe("Updated state or province name")
     .optional(),
-  postcode: z.string({ invalid_type_error: "Postcode must be a string" })
+  postcode: z.string(typeError("Postcode must be a string"))
     .describe("Updated postal or ZIP code")
     .optional(),
-  country: z.string({ invalid_type_error: "Country code must be a string" })
+  country: z.string(typeError("Country code must be a string"))
     .describe("Updated two-letter ISO 3166-1 alpha-2 country code")
     .optional(),
-  phone: z.string({ invalid_type_error: "Phone must be a string" })
+  phone: z.string(typeError("Phone must be a string"))
     .describe("Updated phone number in E.164 format")
     .optional(),
-  email: z.string({ invalid_type_error: "Email must be a string" }).email({ message: "Invalid email address format" })
+  email: z.string(typeError("Email must be a string")).email({ message: "Invalid email address format" })
     .describe("Updated contact email address")
     .optional(),
-  authInfo: z.string({ invalid_type_error: "Auth info must be a string" })
+  authInfo: z.string(typeError("Auth info must be a string"))
     .describe("Updated authorization code for transfer operations")
     .optional(),
 });
@@ -312,13 +331,13 @@ export const ContactChangeFieldsSchema = z.object({
 export type ContactChangeFields = z.infer<typeof ContactChangeFieldsSchema>;
 
 export const ContactStatusUpdateSchema = z.object({
-  status: z.array(z.string({ invalid_type_error: "Status must be a string" }), { invalid_type_error: "Status must be an array" })
+  status: z.array(z.string(typeError("Status must be a string")), typeError("Status must be an array"))
     .describe("Status codes to add or remove (e.g., clientDeleteProhibited)")
     .optional(),
 });
 
 export const UpdateContactOptionsSchema = SendCommandOptionsSchema.extend({
-  id: z.string({ required_error: "Contact ID is required", invalid_type_error: "Contact ID must be a string" })
+  id: z.string(typeError("Contact ID must be a string", "Contact ID is required"))
     .min(1, { message: "Contact ID is required" })
     .describe("Contact ID to update"),
   add: ContactStatusUpdateSchema
@@ -335,7 +354,7 @@ export const UpdateContactOptionsSchema = SendCommandOptionsSchema.extend({
 export type UpdateContactOptions = z.infer<typeof UpdateContactOptionsSchema>;
 
 export const DeleteContactOptionsSchema = SendCommandOptionsSchema.extend({
-  id: z.string({ required_error: "Contact ID is required", invalid_type_error: "Contact ID must be a string" })
+  id: z.string(typeError("Contact ID must be a string", "Contact ID is required"))
     .min(1, { message: "Contact ID is required" })
     .describe("Contact ID to delete"),
 });
@@ -348,10 +367,10 @@ export type DeleteContactOptions = z.infer<typeof DeleteContactOptionsSchema>;
 
 export const CheckDomainOptionsSchema = SendCommandOptionsSchema.extend({
   name: z.union([
-    z.string({ invalid_type_error: "Domain name must be a string" }).min(1, { message: "Domain name is required" }),
-    z.array(z.string({ invalid_type_error: "Domain name must be a string" }).min(1, { message: "Domain name cannot be empty" }), { invalid_type_error: "Domain names must be an array" })
+    z.string(typeError("Domain name must be a string")).min(1, { message: "Domain name is required" }),
+    z.array(z.string(typeError("Domain name must be a string")).min(1, { message: "Domain name cannot be empty" }), typeError("Domain names must be an array"))
       .min(1, { message: "At least one domain name is required" })
-  ], { errorMap: () => ({ message: "Domain name must be a string or an array of strings" }) })
+  ], { error: "Domain name must be a string or an array of strings" })
     .describe("Domain name or array of domain names to check availability"),
 });
 
@@ -371,19 +390,19 @@ export const DomainCheckResultSchema = z.object({
 export type DomainCheckResult = z.infer<typeof DomainCheckResultSchema>;
 
 export const SecDnsDsDataSchema = z.object({
-  keyTag: z.number({ invalid_type_error: "Key tag must be a number" })
-    .int({ message: "Key tag must be an integer" })
+  keyTag: z.number(typeError("Key tag must be a number"))
+    .refine(Number.isInteger, { message: "Key tag must be an integer" })
     .min(0, { message: "Key tag must be non-negative" })
     .describe("Key tag of the DNSSEC key"),
-  alg: z.number({ invalid_type_error: "Algorithm must be a number" })
-    .int({ message: "Algorithm must be an integer" })
+  alg: z.number(typeError("Algorithm must be a number"))
+    .refine(Number.isInteger, { message: "Algorithm must be an integer" })
     .min(0, { message: "Algorithm must be non-negative" })
     .describe("DNSSEC algorithm number"),
-  digestType: z.number({ invalid_type_error: "Digest type must be a number" })
-    .int({ message: "Digest type must be an integer" })
+  digestType: z.number(typeError("Digest type must be a number"))
+    .refine(Number.isInteger, { message: "Digest type must be an integer" })
     .min(0, { message: "Digest type must be non-negative" })
     .describe("Digest algorithm type used to generate the digest"),
-  digest: z.string({ required_error: "Digest is required", invalid_type_error: "Digest must be a string" })
+  digest: z.string(typeError("Digest must be a string", "Digest is required"))
     .min(1, { message: "Digest is required" })
     .describe("Hex-encoded digest of the DNSKEY record"),
 });
@@ -391,40 +410,40 @@ export const SecDnsDsDataSchema = z.object({
 export type SecDnsDsData = z.infer<typeof SecDnsDsDataSchema>;
 
 export const DomainContactSchema = z.object({
-  id: z.string({ required_error: "Contact ID is required", invalid_type_error: "Contact ID must be a string" })
+  id: z.string(typeError("Contact ID must be a string", "Contact ID is required"))
     .describe("Contact ID reference"),
-  type: z.string({ required_error: "Contact type is required", invalid_type_error: "Contact type must be a string" })
+  type: z.string(typeError("Contact type must be a string", "Contact type is required"))
     .describe("Contact type (admin, tech, or billing)"),
 });
 
 export type DomainContact = z.infer<typeof DomainContactSchema>;
 
 export const CreateDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Fully qualified domain name to register"),
-  period: z.number({ invalid_type_error: "Period must be a number" })
-    .int({ message: "Period must be an integer" })
+  period: z.number(typeError("Period must be a number"))
+    .refine(Number.isInteger, { message: "Period must be an integer" })
     .min(1, { message: "Period must be at least 1 year" })
     .max(10, { message: "Period cannot exceed 10 years" })
     .describe("Registration period in years (1-10)")
     .optional(),
-  registrant: z.string({ required_error: "Registrant contact ID is required", invalid_type_error: "Registrant must be a string" })
+  registrant: z.string(typeError("Registrant must be a string", "Registrant contact ID is required"))
     .min(1, { message: "Registrant contact ID is required" })
     .describe("Contact ID of the domain registrant (owner)"),
-  nameservers: z.array(z.string({ invalid_type_error: "Nameserver must be a string" }), { invalid_type_error: "Nameservers must be an array" })
+  nameservers: z.array(z.string(typeError("Nameserver must be a string")), typeError("Nameservers must be an array"))
     .describe("List of nameserver hostnames for the domain")
     .optional(),
   contacts: z.array(
-    z.union([DomainContactSchema, z.string({ invalid_type_error: "Contact must be a string" })], { errorMap: () => ({ message: "Contact must be a string or a contact object with id and type" }) }),
-    { invalid_type_error: "Contacts must be an array" }
+    z.union([DomainContactSchema, z.string(typeError("Contact must be a string"))], { error: "Contact must be a string or a contact object with id and type" }),
+    typeError("Contacts must be an array")
   )
     .describe("Admin, tech, and billing contact associations")
     .optional(),
-  authPassword: z.string({ invalid_type_error: "Auth password must be a string" })
+  authPassword: z.string(typeError("Auth password must be a string"))
     .describe("Authorization code for domain transfers")
     .optional(),
-  dsData: z.array(SecDnsDsDataSchema, { invalid_type_error: "dsData must be an array" })
+  dsData: z.array(SecDnsDsDataSchema, typeError("dsData must be an array"))
     .describe("DS records to attach to the domain for DNSSEC (RFC 5910 dsData interface)")
     .optional(),
 });
@@ -445,10 +464,10 @@ export const CreateDomainResultSchema = CommandResultSchema.extend({
 export type CreateDomainResult = z.infer<typeof CreateDomainResultSchema>;
 
 export const InfoDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to retrieve information for"),
-  authInfo: z.string({ invalid_type_error: "Auth info must be a string" })
+  authInfo: z.string(typeError("Auth info must be a string"))
     .describe("Authorization code to retrieve full domain details")
     .optional(),
 });
@@ -493,19 +512,19 @@ export const DomainInfoResultSchema = z.object({
 export type DomainInfoResult = z.infer<typeof DomainInfoResultSchema>;
 
 export const DomainUpdateAddSchema = z.object({
-  nameservers: z.array(z.string({ invalid_type_error: "Nameserver must be a string" }), { invalid_type_error: "Nameservers must be an array" })
+  nameservers: z.array(z.string(typeError("Nameserver must be a string")), typeError("Nameservers must be an array"))
     .describe("Nameserver hostnames to add to the domain")
     .optional(),
-  status: z.array(z.string({ invalid_type_error: "Status must be a string" }), { invalid_type_error: "Status must be an array" })
+  status: z.array(z.string(typeError("Status must be a string")), typeError("Status must be an array"))
     .describe("Status codes to add (e.g., clientTransferProhibited)")
     .optional(),
   contacts: z.array(
-    z.union([DomainContactSchema, z.string({ invalid_type_error: "Contact must be a string" })], { errorMap: () => ({ message: "Contact must be a string or a contact object" }) }),
-    { invalid_type_error: "Contacts must be an array" }
+    z.union([DomainContactSchema, z.string(typeError("Contact must be a string"))], { error: "Contact must be a string or a contact object" }),
+    typeError("Contacts must be an array")
   )
     .describe("Contact associations to add")
     .optional(),
-  dsData: z.array(SecDnsDsDataSchema, { invalid_type_error: "dsData must be an array" })
+  dsData: z.array(SecDnsDsDataSchema, typeError("dsData must be an array"))
     .describe("DS records to add to the domain for DNSSEC")
     .optional(),
 });
@@ -513,22 +532,22 @@ export const DomainUpdateAddSchema = z.object({
 export type DomainUpdateAdd = z.infer<typeof DomainUpdateAddSchema>;
 
 export const DomainUpdateRemoveSchema = z.object({
-  nameservers: z.array(z.string({ invalid_type_error: "Nameserver must be a string" }), { invalid_type_error: "Nameservers must be an array" })
+  nameservers: z.array(z.string(typeError("Nameserver must be a string")), typeError("Nameservers must be an array"))
     .describe("Nameserver hostnames to remove from the domain")
     .optional(),
-  status: z.array(z.string({ invalid_type_error: "Status must be a string" }), { invalid_type_error: "Status must be an array" })
+  status: z.array(z.string(typeError("Status must be a string")), typeError("Status must be an array"))
     .describe("Status codes to remove")
     .optional(),
   contacts: z.array(
-    z.union([DomainContactSchema, z.string({ invalid_type_error: "Contact must be a string" })], { errorMap: () => ({ message: "Contact must be a string or a contact object" }) }),
-    { invalid_type_error: "Contacts must be an array" }
+    z.union([DomainContactSchema, z.string(typeError("Contact must be a string"))], { error: "Contact must be a string or a contact object" }),
+    typeError("Contacts must be an array")
   )
     .describe("Contact associations to remove")
     .optional(),
-  dsData: z.array(SecDnsDsDataSchema, { invalid_type_error: "dsData must be an array" })
+  dsData: z.array(SecDnsDsDataSchema, typeError("dsData must be an array"))
     .describe("DS records to remove from the domain")
     .optional(),
-  dsDataAll: z.boolean({ invalid_type_error: "dsDataAll must be a boolean" })
+  dsDataAll: z.boolean(typeError("dsDataAll must be a boolean"))
     .describe("Remove all DS records from the domain, unsigning it")
     .optional(),
 });
@@ -536,10 +555,10 @@ export const DomainUpdateRemoveSchema = z.object({
 export type DomainUpdateRemove = z.infer<typeof DomainUpdateRemoveSchema>;
 
 export const DomainUpdateChangeSchema = z.object({
-  registrant: z.string({ invalid_type_error: "Registrant must be a string" })
+  registrant: z.string(typeError("Registrant must be a string"))
     .describe("New registrant contact ID")
     .optional(),
-  authInfo: z.string({ invalid_type_error: "Auth info must be a string" })
+  authInfo: z.string(typeError("Auth info must be a string"))
     .describe("New authorization code for transfers")
     .optional(),
 });
@@ -547,7 +566,7 @@ export const DomainUpdateChangeSchema = z.object({
 export type DomainUpdateChange = z.infer<typeof DomainUpdateChangeSchema>;
 
 export const UpdateDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to update"),
   add: DomainUpdateAddSchema
@@ -564,7 +583,7 @@ export const UpdateDomainOptionsSchema = SendCommandOptionsSchema.extend({
 export type UpdateDomainOptions = z.infer<typeof UpdateDomainOptionsSchema>;
 
 export const DeleteDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to delete"),
 });
@@ -572,16 +591,16 @@ export const DeleteDomainOptionsSchema = SendCommandOptionsSchema.extend({
 export type DeleteDomainOptions = z.infer<typeof DeleteDomainOptionsSchema>;
 
 export const RenewDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to renew"),
   currentExpiryDate: z.union([
-    z.string({ invalid_type_error: "Expiry date must be a string" }),
-    z.date({ invalid_type_error: "Expiry date must be a Date object" })
-  ], { errorMap: () => ({ message: "Current expiry date is required and must be a string or Date" }) })
+    z.string(typeError("Expiry date must be a string")),
+    z.date(typeError("Expiry date must be a Date object"))
+  ], { error: "Current expiry date is required and must be a string or Date" })
     .describe("Current expiration date of the domain (for verification)"),
-  period: z.number({ invalid_type_error: "Period must be a number" })
-    .int({ message: "Period must be an integer" })
+  period: z.number(typeError("Period must be a number"))
+    .refine(Number.isInteger, { message: "Period must be an integer" })
     .min(1, { message: "Period must be at least 1 year" })
     .max(10, { message: "Period cannot exceed 10 years" })
     .describe("Renewal period in years (1-10)")
@@ -613,14 +632,14 @@ export const TransferOperationSchema = z.enum([
 export type TransferOperation = z.infer<typeof TransferOperationSchema>;
 
 export const TransferDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to transfer"),
-  authInfo: z.string({ invalid_type_error: "Auth info must be a string" })
+  authInfo: z.string(typeError("Auth info must be a string"))
     .describe("Authorization code from the current registrar")
     .optional(),
-  period: z.number({ invalid_type_error: "Period must be a number" })
-    .int({ message: "Period must be an integer" })
+  period: z.number(typeError("Period must be a number"))
+    .refine(Number.isInteger, { message: "Period must be an integer" })
     .min(1, { message: "Period must be at least 1 year" })
     .max(10, { message: "Period cannot exceed 10 years" })
     .describe("Additional years to add during transfer (1-10)")
@@ -681,10 +700,10 @@ export const QueryTransferResultSchema = z.object({
 export type QueryTransferResult = z.infer<typeof QueryTransferResultSchema>;
 
 export const UpdateNameserversOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to update nameservers for"),
-  nameservers: z.array(z.string({ invalid_type_error: "Nameserver must be a string" }), { required_error: "Nameservers are required", invalid_type_error: "Nameservers must be an array" })
+  nameservers: z.array(z.string(typeError("Nameserver must be a string")), typeError("Nameservers must be an array", "Nameservers are required"))
     .min(1, { message: "At least one nameserver is required" })
     .describe("New list of nameserver hostnames (replaces existing)"),
 });
@@ -701,17 +720,17 @@ export const UpdateNameserversResultSchema = z.object({
 export type UpdateNameserversResult = z.infer<typeof UpdateNameserversResultSchema>;
 
 export const UpdateAutoRenewOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to update auto-renew setting for"),
-  autoRenew: z.boolean({ required_error: "autoRenew is required", invalid_type_error: "autoRenew must be a boolean" })
+  autoRenew: z.boolean(typeError("autoRenew must be a boolean", "autoRenew is required"))
     .describe("Whether to enable automatic renewal"),
 });
 
 export type UpdateAutoRenewOptions = z.infer<typeof UpdateAutoRenewOptionsSchema>;
 
 export const DumpDomainsOptionsSchema = SendCommandOptionsSchema.extend({
-  names: z.array(z.string({ invalid_type_error: "Domain name must be a string" }), { invalid_type_error: "Names must be an array" })
+  names: z.array(z.string(typeError("Domain name must be a string")), typeError("Names must be an array"))
     .describe("List of domain names to dump information for")
     .optional(),
 });
@@ -741,13 +760,14 @@ export const PollRequestResultSchema = z.object({
     .describe("Human-readable message content")
     .nullable(),
   data: z.unknown()
-    .describe("Structured data associated with the message"),
+    .describe("Structured data associated with the message")
+    .optional(),
 });
 
 export type PollRequestResult = z.infer<typeof PollRequestResultSchema>;
 
 export const PollAckOptionsSchema = SendCommandOptionsSchema.extend({
-  messageId: z.string({ required_error: "Message ID is required", invalid_type_error: "Message ID must be a string" })
+  messageId: z.string(typeError("Message ID must be a string", "Message ID is required"))
     .min(1, { message: "Message ID is required" })
     .describe("ID of the message to acknowledge and remove from queue"),
 });
@@ -771,9 +791,14 @@ export type PollAckResult = z.infer<typeof PollAckResultSchema>;
 // ========================================
 
 export const HostAddressSchema = z.object({
-  ip: z.enum(["v4", "v6"], { required_error: "IP version is required", invalid_type_error: "IP version must be 'v4' or 'v6'" })
+  ip: z.enum(["v4", "v6"], {
+    error: ({ input }) =>
+      typeof input === "string"
+        ? `Invalid enum value. Expected 'v4' | 'v6', received '${input}'`
+        : input === undefined ? "IP version is required" : "IP version must be 'v4' or 'v6'",
+  })
     .describe("IP address version (v4 or v6)"),
-  address: z.string({ required_error: "Address is required", invalid_type_error: "Address must be a string" })
+  address: z.string(typeError("Address must be a string", "Address is required"))
     .min(1, { message: "Address is required" })
     .describe("IP address value"),
 });
@@ -782,10 +807,10 @@ export type HostAddress = z.infer<typeof HostAddressSchema>;
 
 export const CheckHostOptionsSchema = SendCommandOptionsSchema.extend({
   name: z.union([
-    z.string({ invalid_type_error: "Host name must be a string" }).min(1, { message: "Host name is required" }),
-    z.array(z.string({ invalid_type_error: "Host name must be a string" }).min(1, { message: "Host name cannot be empty" }), { invalid_type_error: "Host names must be an array" })
+    z.string(typeError("Host name must be a string")).min(1, { message: "Host name is required" }),
+    z.array(z.string(typeError("Host name must be a string")).min(1, { message: "Host name cannot be empty" }), typeError("Host names must be an array"))
       .min(1, { message: "At least one host name is required" })
-  ], { errorMap: () => ({ message: "Host name must be a string or an array of strings" }) })
+  ], { error: "Host name must be a string or an array of strings" })
     .describe("Hostname or array of hostnames to check availability"),
 });
 
@@ -804,10 +829,10 @@ export const HostCheckResultSchema = z.object({
 export type HostCheckResult = z.infer<typeof HostCheckResultSchema>;
 
 export const CreateHostOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Host name is required", invalid_type_error: "Host name must be a string" })
+  name: z.string(typeError("Host name must be a string", "Host name is required"))
     .min(1, { message: "Host name is required" })
     .describe("Fully qualified hostname to create"),
-  addresses: z.array(HostAddressSchema, { invalid_type_error: "Addresses must be an array" })
+  addresses: z.array(HostAddressSchema, typeError("Addresses must be an array"))
     .describe("IP addresses to associate with this host (glue records)")
     .optional(),
 });
@@ -815,7 +840,7 @@ export const CreateHostOptionsSchema = SendCommandOptionsSchema.extend({
 export type CreateHostOptions = z.infer<typeof CreateHostOptionsSchema>;
 
 export const InfoHostOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Host name is required", invalid_type_error: "Host name must be a string" })
+  name: z.string(typeError("Host name must be a string", "Host name is required"))
     .min(1, { message: "Host name is required" })
     .describe("Hostname to retrieve information for"),
 });
@@ -850,10 +875,10 @@ export const HostInfoResultSchema = z.object({
 export type HostInfoResult = z.infer<typeof HostInfoResultSchema>;
 
 export const HostUpdateAddSchema = z.object({
-  addresses: z.array(HostAddressSchema, { invalid_type_error: "Addresses must be an array" })
+  addresses: z.array(HostAddressSchema, typeError("Addresses must be an array"))
     .describe("IP addresses to add to the host")
     .optional(),
-  status: z.array(z.string({ invalid_type_error: "Status must be a string" }), { invalid_type_error: "Status must be an array" })
+  status: z.array(z.string(typeError("Status must be a string")), typeError("Status must be an array"))
     .describe("Status codes to add")
     .optional(),
 });
@@ -861,10 +886,10 @@ export const HostUpdateAddSchema = z.object({
 export type HostUpdateAdd = z.infer<typeof HostUpdateAddSchema>;
 
 export const HostUpdateRemoveSchema = z.object({
-  addresses: z.array(HostAddressSchema, { invalid_type_error: "Addresses must be an array" })
+  addresses: z.array(HostAddressSchema, typeError("Addresses must be an array"))
     .describe("IP addresses to remove from the host")
     .optional(),
-  status: z.array(z.string({ invalid_type_error: "Status must be a string" }), { invalid_type_error: "Status must be an array" })
+  status: z.array(z.string(typeError("Status must be a string")), typeError("Status must be an array"))
     .describe("Status codes to remove")
     .optional(),
 });
@@ -872,7 +897,7 @@ export const HostUpdateRemoveSchema = z.object({
 export type HostUpdateRemove = z.infer<typeof HostUpdateRemoveSchema>;
 
 export const HostUpdateChangeSchema = z.object({
-  name: z.string({ invalid_type_error: "Name must be a string" })
+  name: z.string(typeError("Name must be a string"))
     .describe("New hostname (for renaming the host)")
     .optional(),
 });
@@ -880,7 +905,7 @@ export const HostUpdateChangeSchema = z.object({
 export type HostUpdateChange = z.infer<typeof HostUpdateChangeSchema>;
 
 export const UpdateHostOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Host name is required", invalid_type_error: "Host name must be a string" })
+  name: z.string(typeError("Host name must be a string", "Host name is required"))
     .min(1, { message: "Host name is required" })
     .describe("Hostname to update"),
   add: HostUpdateAddSchema
@@ -897,7 +922,7 @@ export const UpdateHostOptionsSchema = SendCommandOptionsSchema.extend({
 export type UpdateHostOptions = z.infer<typeof UpdateHostOptionsSchema>;
 
 export const DeleteHostOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Host name is required", invalid_type_error: "Host name must be a string" })
+  name: z.string(typeError("Host name must be a string", "Host name is required"))
     .min(1, { message: "Host name is required" })
     .describe("Hostname to delete"),
 });
@@ -909,7 +934,7 @@ export type DeleteHostOptions = z.infer<typeof DeleteHostOptionsSchema>;
 // ========================================
 
 export const RestoreDomainOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name to restore from redemption period"),
 });
@@ -917,32 +942,32 @@ export const RestoreDomainOptionsSchema = SendCommandOptionsSchema.extend({
 export type RestoreDomainOptions = z.infer<typeof RestoreDomainOptionsSchema>;
 
 export const RestoreReportOptionsSchema = SendCommandOptionsSchema.extend({
-  name: z.string({ required_error: "Domain name is required", invalid_type_error: "Domain name must be a string" })
+  name: z.string(typeError("Domain name must be a string", "Domain name is required"))
     .min(1, { message: "Domain name is required" })
     .describe("Domain name for which to submit a restore report"),
-  preData: z.string({ required_error: "Pre-deletion registration data is required", invalid_type_error: "preData must be a string" })
+  preData: z.string(typeError("preData must be a string", "Pre-deletion registration data is required"))
     .min(1, { message: "Pre-deletion registration data is required" })
     .describe("Copy of the registration data that existed before the domain was deleted"),
-  postData: z.string({ required_error: "Post-restoration registration data is required", invalid_type_error: "postData must be a string" })
+  postData: z.string(typeError("postData must be a string", "Post-restoration registration data is required"))
     .min(1, { message: "Post-restoration registration data is required" })
     .describe("Copy of the registration data that exists after the domain is restored"),
   deleteTime: z.union([
-    z.string({ invalid_type_error: "Delete time must be a string" }),
-    z.date({ invalid_type_error: "Delete time must be a Date object" })
-  ], { errorMap: () => ({ message: "Delete time is required" }) })
+    z.string(typeError("Delete time must be a string")),
+    z.date(typeError("Delete time must be a Date object"))
+  ], { error: "Delete time is required" })
     .describe("Date and time when the domain was deleted"),
   restoreTime: z.union([
-    z.string({ invalid_type_error: "Restore time must be a string" }),
-    z.date({ invalid_type_error: "Restore time must be a Date object" })
-  ], { errorMap: () => ({ message: "Restore time is required" }) })
+    z.string(typeError("Restore time must be a string")),
+    z.date(typeError("Restore time must be a Date object"))
+  ], { error: "Restore time is required" })
     .describe("Date and time when the domain was restored"),
-  restoreReason: z.string({ required_error: "Restore reason is required", invalid_type_error: "Restore reason must be a string" })
+  restoreReason: z.string(typeError("Restore reason must be a string", "Restore reason is required"))
     .min(1, { message: "Restore reason is required" })
     .describe("Reason for requesting the domain restoration"),
-  statements: z.array(z.string({ invalid_type_error: "Statement must be a string" }), { invalid_type_error: "Statements must be an array" })
+  statements: z.array(z.string(typeError("Statement must be a string")), typeError("Statements must be an array"))
     .min(1, { message: "At least one statement is required" })
     .describe("Statements confirming the legitimacy of the restore request"),
-  other: z.string({ invalid_type_error: "Other must be a string" })
+  other: z.string(typeError("Other must be a string"))
     .describe("Any other relevant information")
     .optional(),
 });
@@ -1210,11 +1235,17 @@ export function validateSchema<T>(
   data: unknown,
   errorPrefix: string = "Validation error"
 ): Error | null {
-  const result = schema.safeParse(data);
+  const result = schema.safeParse(data, { error: defaultTypeError });
   if (!result.success) {
-    const messages = result.error.errors.map(
-      (e) => `${e.path.join(".")}: ${e.message}`
-    );
+    const messages: string[] = [];
+    let mistypedPath: string | undefined;
+    for (const issue of result.error.issues) {
+      const path = issue.path.join(".");
+      // zod checks the length of a mistyped value too; the type error is enough.
+      if (path === mistypedPath) continue;
+      if (issue.code === "invalid_type") mistypedPath = path;
+      messages.push(`${path}: ${issue.message}`);
+    }
     return new Error(`${errorPrefix}: ${messages.join(", ")}`);
   }
   return null;

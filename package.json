@@ -47,7 +47,7 @@
     "commander": "^14.0.3",
     "dotenv": "^17.4.2",
     "xml2js": "^0.6.2",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^25.9.13",
