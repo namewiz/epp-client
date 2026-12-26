@@ -7,7 +7,7 @@ A modern, event-driven Node.js library and CLI for interacting with Extensible P
 
 ## Prefer a hosted REST API?
 
-[RestEpp](https://restepp.dev) is a hosted REST and JSON API built on this library, for when you would rather not run EPP connections yourself or your code is not in Node.js. It works with any RFC 5730 registry you have credentials for, and the free plan includes 10,000 calls a month. See the [API reference](https://restepp.dev/docs/).
+[RestEpp](https://restepp.dev) is a hosted REST and JSON API built on this library, for when you would rather not run EPP connections yourself or your code is not in Node.js. You bring your own registry login, and the free plan includes 10,000 calls a month. See the [API reference](https://restepp.dev/docs/).
 
 ## What is EPP?
 
