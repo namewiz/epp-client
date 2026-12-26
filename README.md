@@ -5,6 +5,10 @@
 
 A modern, event-driven Node.js library and CLI for interacting with Extensible Provisioning Protocol (EPP) services. The library focuses on a pleasant developer experience while keeping direct control over XML payloads. It exposes a lightweight API that manages TLS connectivity, request correlation and consistent message parsing.
 
+## Prefer a hosted REST API?
+
+[RestEpp](https://restepp.dev) is a hosted REST and JSON API built on this library, for when you would rather not run EPP connections yourself or your code is not in Node.js. It works with any RFC 5730 registry you have credentials for, and the free plan includes 10,000 calls a month. See the [API reference](https://restepp.dev/docs/).
+
 ## What is EPP?
 
 Extensible Provisioning Protocol (EPP) is the IETF-standard, XML-based protocol used by domain name registrars to provision and manage objects at registries, such as domains, hosts (nameservers) and contacts. It runs over TLS, defines a small set of core commands (login, check, create, update, delete, renew, transfer) and is extensible, allowing each registry to publish their own XML extensions for policy-specific features.
