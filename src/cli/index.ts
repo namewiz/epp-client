@@ -186,8 +186,8 @@ program
   .requiredOption("--registrant <id>", "Contact ID for registrant")
   .option("--ns <nameservers>", "Comma-separated nameservers")
   .option("--period <years>", "Registration period in years", "1")
-  .option("--auth <password>", "Authorization password", "changeme")
-  .action(async (domain: string, options: { registrant: string; ns?: string; period: string; auth: string }) => {
+  .option("--auth <password>", "Authorization password (random when left out)")
+  .action(async (domain: string, options: { registrant: string; ns?: string; period: string; auth?: string }) => {
     await withClient(async (client) => {
       const result = await client.createDomain({
         name: domain,
@@ -219,7 +219,7 @@ program
   .option("--org <name>", "Organization name")
   .option("--state <state>", "State/province")
   .option("--postcode <code>", "Postal code")
-  .option("--auth <password>", "Authorization password", "changeme")
+  .option("--auth <password>", "Authorization password (random when left out)")
   .action(
     async (
       id: string,
@@ -233,7 +233,7 @@ program
         org?: string;
         state?: string;
         postcode?: string;
-        auth: string;
+        auth?: string;
       }
     ) => {
       await withClient(async (client) => {
