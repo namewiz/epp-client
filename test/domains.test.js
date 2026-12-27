@@ -363,4 +363,33 @@ describe("Domain Commands", () => {
       assert.match(sentXml, /clientRenewProhibited/);
     });
   });
+
+  test("infoDomain returns grace period statuses", async () => {
+    const client = new EppClient({});
+    const answer = (extension) => async () => ({
+      success: true,
+      data: { "domain:infData": { "domain:name": "example.com" } },
+      extension,
+    });
+    client.sendCommand = answer({ "rgp:infData": { "rgp:rgpStatus": { $: { s: "redemptionPeriod" } } } });
+    assert.deepEqual((await client.infoDomain({ name: "example.com" })).rgpStatus, ["redemptionPeriod"]);
+    client.sendCommand = answer(undefined);
+    assert.deepEqual((await client.infoDomain({ name: "example.com" })).rgpStatus, []);
+  });
+
+  test("a domain created without a transfer code gets a random one", async () => {
+    const client = new EppClient({});
+    const codes = [];
+    client.sendCommand = async (xml) => {
+      codes.push(/<domain:pw>(.*)<\/domain:pw>/.exec(xml)[1]);
+      return { success: true };
+    };
+    const domain = { name: "example.com", registrant: "sh8013" };
+    await client.createDomain(domain);
+    await client.createDomain(domain);
+    await client.createDomain({ ...domain, authPassword: "my-own-code" });
+    assert.match(codes[0], /^[\w-]{12}aA1!$/);
+    assert.notEqual(codes[0], codes[1]);
+    assert.equal(codes[2], "my-own-code");
+  });
 });

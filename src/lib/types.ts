@@ -272,8 +272,12 @@ export const ContactInfoResultSchema = z.object({
     .describe("Two-letter ISO 3166-1 alpha-2 country code"),
   phone: z.string()
     .describe("Phone number"),
+  phoneExtension: z.string()
+    .describe("Phone extension; empty when there is none"),
   fax: z.string()
     .describe("Fax number"),
+  faxExtension: z.string()
+    .describe("Fax extension; empty when there is none"),
   email: z.string()
     .describe("Contact email address"),
   clID: z.string()
@@ -483,6 +487,8 @@ export const DomainInfoResultSchema = z.object({
     .describe("Repository object identifier assigned by the registry"),
   status: z.array(z.string())
     .describe("Current status codes for the domain"),
+  rgpStatus: z.array(z.string())
+    .describe("Grace period statuses (RFC 3915), such as redemptionPeriod; empty when the registry sends none"),
   registrant: z.string()
     .describe("Contact ID of the domain registrant (owner)"),
   contacts: z.array(DomainContactSchema)
@@ -1079,6 +1085,7 @@ export const BuildUpdateContactCommandOptionsSchema = z.object({
   add: ContactStatusUpdateSchema.optional(),
   remove: ContactStatusUpdateSchema.optional(),
   change: ContactChangeFieldsSchema.optional(),
+  postalType: z.string().optional(),
   transactionId: z.string(),
 });
 

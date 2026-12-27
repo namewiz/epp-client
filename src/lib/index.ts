@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { connect as tlsConnect, TLSSocket } from "node:tls";
 import { parseStringPromise } from "xml2js";
@@ -59,6 +60,7 @@ import type {
   CommandOutcome,
   CommandResult,
   ContactCheckResult,
+  ContactChangeFields,
   ContactInfoResult,
   CreateContactOptions,
   CreateDomainOptions,
@@ -533,7 +535,7 @@ export class EppClient extends EventEmitter {
       country,
       phone,
       email,
-      authInfo = "changeme",
+      authInfo = randomAuthInfo(),
       transactionId,
       timeout,
     } = options;
@@ -561,6 +563,11 @@ export class EppClient extends EventEmitter {
     const validationError = validateSchema(InfoContactOptionsSchema, options, "Info contact validation failed");
     if (validationError) return validationError;
 
+    const infData = await this._readContact(options);
+    return infData instanceof Error ? infData : parseContactInfo(infData, options.id);
+  }
+
+  private async _readContact(options: InfoContactOptions): Promise<Record<string, unknown> | Error> {
     const clTRID = options.transactionId ?? this._nextTransactionId();
     const xml = buildInfoContactCommand({ id: options.id, transactionId: clTRID });
     const outcome = await this.sendCommand(xml, {
@@ -573,21 +580,39 @@ export class EppClient extends EventEmitter {
     }
 
     const resData = (outcome.data || {}) as Record<string, unknown>;
-    const infData = resData["contact:infData"] || resData.infData || {};
-
-    return parseContactInfo(infData as Record<string, unknown>, options.id);
+    return (resData["contact:infData"] || resData.infData || {}) as Record<string, unknown>;
   }
 
+  /**
+   * Changing the name, organisation or any part of the address reads the contact
+   * first: registries want the whole postal block back, with the type they store.
+   */
   async updateContact(options: UpdateContactOptions): Promise<CommandOutcome> {
     const validationError = validateSchema(UpdateContactOptionsSchema, options, "Update contact validation failed");
     if (validationError) return validationError;
+
+    let change = options.change;
+    let postalType: string | undefined;
+    if (change && POSTAL_FIELDS.some((field) => change?.[field] !== undefined)) {
+      const infData = await this._readContact({ id: options.id, timeout: options.timeout });
+      if (infData instanceof Error) return infData;
+
+      const current = parseContactInfo(infData, options.id);
+      const postal: Partial<ContactChangeFields> = {};
+      for (const field of POSTAL_FIELDS) {
+        Object.assign(postal, { [field]: change[field] ?? current[field] });
+      }
+      change = { ...change, ...postal };
+      postalType = pickPostalInfo(infData).$?.type?.toString();
+    }
 
     const clTRID = options.transactionId ?? this._nextTransactionId();
     const xml = buildUpdateContactCommand({
       id: options.id,
       add: options.add,
       remove: options.remove,
-      change: options.change,
+      change,
+      postalType,
       transactionId: clTRID,
     });
 
@@ -662,7 +687,7 @@ export class EppClient extends EventEmitter {
       registrant: options.registrant,
       nameservers: options.nameservers ?? [],
       contacts: options.contacts ?? [],
-      authPassword: options.authPassword ?? "changeme",
+      authPassword: options.authPassword ?? randomAuthInfo(),
       dsData: options.dsData,
       transactionId: clTRID,
     });
@@ -713,7 +738,8 @@ export class EppClient extends EventEmitter {
     return parseDomainInfo(
       infData as Record<string, unknown>,
       options.name,
-      secDnsInfData as Record<string, unknown> | null
+      secDnsInfData as Record<string, unknown> | null,
+      (extension["rgp:infData"] || null) as Record<string, unknown> | null
     );
   }
 
@@ -1557,6 +1583,7 @@ function buildUpdateContactCommand({
   add,
   remove,
   change,
+  postalType = "loc",
   transactionId,
 }: BuildUpdateContactCommandOptions): string {
   const addBlock: string[] = [];
@@ -1600,9 +1627,11 @@ function buildUpdateContactCommand({
         change.organisation ||
         change.addressLines ||
         change.city ||
+        change.state ||
+        change.postcode ||
         change.country
       ) {
-        chgBlock.push('          <contact:postalInfo type="loc">');
+        chgBlock.push(`          <contact:postalInfo type="${escapeXml(postalType)}">`);
         if (change.name) {
           chgBlock.push(
             `            <contact:name>${escapeXml(change.name)}</contact:name>`
@@ -2397,7 +2426,8 @@ function parseDsData(secDnsNode: Record<string, unknown> | null | undefined): Se
 function parseDomainInfo(
   infData: Record<string, unknown>,
   fallbackName: string = "",
-  secDnsInfData: Record<string, unknown> | null = null
+  secDnsInfData: Record<string, unknown> | null = null,
+  rgpInfData: Record<string, unknown> | null = null
 ): DomainInfoResult {
   const nsNode = (infData?.["domain:ns"] || infData?.ns || {}) as Record<string, unknown>;
   const hostObj = nsNode["domain:hostObj"] || nsNode.hostObj || [];
@@ -2434,6 +2464,11 @@ function parseDomainInfo(
 
   const authNode = (infData?.["domain:authInfo"] || infData?.authInfo || {}) as Record<string, unknown>;
 
+  const rgpStatus = (ensureArray(rgpInfData?.["rgp:rgpStatus"] || rgpInfData?.rgpStatus || []) as XmlNode[])
+    .map((s) => s?.$?.s)
+    .filter(Boolean)
+    .map((s) => String(s));
+
   // Parse contacts
   const contactNodes = ensureArray(
     infData?.["domain:contact"] || infData?.contact || []
@@ -2448,6 +2483,7 @@ function parseDomainInfo(
     name: nameValue,
     roid: domainId,
     status: statuses,
+    rgpStatus,
     registrant: registrantId,
     contacts,
     nameservers,
@@ -2461,6 +2497,32 @@ function parseDomainInfo(
     authInfo: extractMessage(authNode["domain:pw"] || authNode.pw),
     dsData: parseDsData(secDnsInfData),
   };
+}
+
+/** The parts of a contact that EPP sends together as one postal block. */
+const POSTAL_FIELDS = [
+  "name",
+  "organisation",
+  "addressLines",
+  "city",
+  "state",
+  "postcode",
+  "country",
+] as const;
+
+/** A contact can have an "int" and a "loc" postal block; the first one is used. */
+function pickPostalInfo(infData: Record<string, unknown>): XmlNode {
+  const [postalInfo] = ensureArray(infData?.["contact:postalInfo"] || infData?.postalInfo || []) as XmlNode[];
+  return postalInfo ?? {};
+}
+
+/**
+ * A transfer code for an object created without one. Whoever knows the code can
+ * ask for a transfer, so it must not be a shared default. The ending satisfies
+ * registries that want upper and lower case letters, a digit and a symbol.
+ */
+function randomAuthInfo(): string {
+  return `${randomBytes(9).toString("base64url")}aA1!`;
 }
 
 function parseContactInfo(
@@ -2477,9 +2539,7 @@ function parseContactInfo(
     .filter(Boolean)
     .map((s) => String(s));
 
-  const postalInfo = (infData?.["contact:postalInfo"] ||
-    infData?.postalInfo ||
-    {}) as Record<string, unknown>;
+  const postalInfo = pickPostalInfo(infData) as Record<string, unknown>;
   const name = extractMessage(postalInfo?.["contact:name"] || postalInfo?.name);
   const org = extractMessage(postalInfo?.["contact:org"] || postalInfo?.org);
 
@@ -2492,8 +2552,9 @@ function parseContactInfo(
   const postcode = extractMessage(addr?.["contact:pc"] || addr?.pc);
   const country = extractMessage(addr?.["contact:cc"] || addr?.cc);
 
-  const voice = extractMessage(infData?.["contact:voice"] || infData?.voice);
-  const fax = extractMessage(infData?.["contact:fax"] || infData?.fax);
+  const voiceNode = infData?.["contact:voice"] || infData?.voice;
+  const faxNode = infData?.["contact:fax"] || infData?.fax;
+  const extension = (node: unknown) => (node as XmlNode | undefined)?.$?.x?.toString() ?? "";
   const email = extractMessage(infData?.["contact:email"] || infData?.email);
 
   const clID = extractMessage(infData?.["contact:clID"] || infData?.clID);
@@ -2515,8 +2576,10 @@ function parseContactInfo(
     state,
     postcode,
     country,
-    phone: voice,
-    fax,
+    phone: extractMessage(voiceNode),
+    phoneExtension: extension(voiceNode),
+    fax: extractMessage(faxNode),
+    faxExtension: extension(faxNode),
     email,
     clID,
     crID,
