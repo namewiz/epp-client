@@ -2,19 +2,15 @@
 
 ## Installation & Setup
 
-### 1. Install Dependencies
+### 1. Install
 
 ```bash
-npm install
+npm install -g epp-client
 ```
 
-### 2. Configure Environment
+### 2. Configure
 
-```bash
-cp .env.example .env
-```
-
-Edit `.env` with your EPP server details:
+Create a `.env` file in the folder you work in, with your EPP server details:
 
 ```env
 EPP_HOST=epp.your-registry.com
@@ -23,19 +19,9 @@ EPP_USERNAME=your-username
 EPP_PASSWORD=your-password
 ```
 
-### 3. Make CLI Executable
+### 3. Test the Connection
 
 ```bash
-chmod +x src/cli/index.js
-```
-
-### 4. Test Connection
-
-```bash
-./src/cli/index.js check-domain example.com
-
-# Or use the epp-cli command after npm link
-npm link
 epp-cli check-domain example.com
 ```
 
@@ -59,6 +45,7 @@ epp-cli info-domain example.com
 epp-cli create-contact CONTACT-001 \
   --name "John Doe" \
   --email john@example.com \
+  --address "123 Main St|Suite 100" \
   --city "New York" \
   --state NY \
   --postcode 10001 \
@@ -114,14 +101,17 @@ Output:
 
 ```
 [12:34:56] [INFO] Connecting to EPP server...
+[12:34:56] [INFO] Logging in...
 [12:34:56] [SUCCESS] Logged in successfully
-[12:34:57] [INFO] Checking domain: example.com
 [12:34:57] [SUCCESS] Command completed successfully
-[12:34:57] [INFO] Result: {
+{
   "domain": "example.com",
   "available": false,
-  "status": "registered"
+  "status": "registered",
+  "reason": null
 }
+[12:34:57] [INFO] Logging out...
+[12:34:57] [SUCCESS] Disconnected
 ```
 
 ### JSON Output
@@ -130,7 +120,7 @@ Output:
 epp-cli --json check-domain example.com
 ```
 
-Output:
+Output, on stdout (progress messages go to stderr):
 
 ```json
 {
@@ -216,11 +206,10 @@ fi
 ### Capture Errors
 
 ```bash
-result=$(epp-cli --json check-domain example.com 2>&1)
-if [ $? -eq 0 ]; then
+if result=$(epp-cli --json check-domain example.com 2>error.log); then
   echo "Success: $result"
 else
-  echo "Error: $result"
+  echo "Error: $(cat error.log)"
 fi
 ```
 

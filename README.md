@@ -5,9 +5,25 @@
 
 A modern, event-driven Node.js library and CLI for interacting with Extensible Provisioning Protocol (EPP) services. The library focuses on a pleasant developer experience while keeping direct control over XML payloads. It exposes a lightweight API that manages TLS connectivity, request correlation and consistent message parsing.
 
-## Prefer a hosted REST API?
+## No registry account yet?
 
-[RestEpp](https://restepp.dev) is a hosted REST and JSON API built on this library, for when you would rather not run EPP connections yourself or your code is not in Node.js. You bring your own registry login, and the free plan includes 10,000 calls a month. See the [API reference](https://restepp.dev/docs/).
+Most EPP servers only let accredited registrars in, so there is often nothing to try a client against. [RestEpp](https://restepp.dev) is a hosted REST API built on this library, and its sandbox is open to anyone. This works as it is, with no account:
+
+```bash
+curl -H "Authorization: Bearer re_test_public" \
+  https://api.restepp.dev/v1/domains/my-test.com/availability
+```
+
+The sandbox also registers, renews, transfers and deletes test domains ([guide](https://restepp.dev/blog/epp-sandbox-without-a-registry-account/)). It speaks REST, so this library cannot connect to it. RestEpp is also an option when you would rather not run EPP connections yourself, or your code is not in Node.js: you bring your own registry login, and the free plan includes 10,000 calls a month.
+
+## EPP references
+
+Free pages for working with any registry:
+
+- [The XML for every EPP command](https://restepp.dev/blog/epp-xml-commands/), and its answer
+- [EPP XML checker](https://restepp.dev/epp-xml-checker/): paste a command or an answer, and see which line breaks the official schemas. It runs in your browser.
+- [EPP result codes](https://restepp.dev/blog/epp-result-codes/) and [domain status codes](https://restepp.dev/blog/epp-status-codes/), and what to do about each
+- [Using EPP from Node.js](https://restepp.dev/blog/epp-client-nodejs/), a guide to this library
 
 ## What is EPP?
 
@@ -31,7 +47,7 @@ EPP is the de facto standard across most gTLD and many ccTLD registries. Example
 - Typed configuration class and bundled TypeScript definitions
 - XML sanitisation and consistent response normalisation
 - Full-featured CLI for standalone use (powered by Commander.js)
-- Minimal runtime dependencies (`xml2js`, `dotenv`, `commander`)
+- Minimal runtime dependencies (`xml2js`, `zod`, `dotenv`, `commander`)
 
 ## Installation
 
@@ -40,24 +56,6 @@ npm install epp-client
 ```
 
 > **Note:** This library is published as a pure ECMAScript module. Use `import` or dynamic `import()` when consuming it from CommonJS projects.
-
-## Project Structure
-
-```
-epp-client/
-├── src/
-│   ├── index.js          # Main export (re-exports from lib)
-│   ├── lib/
-│   │   └── index.js      # Core EPP library
-│   └── cli/
-│       ├── index.js      # CLI (Commander-based, uses lib directly)
-│       ├── config.js     # Configuration loader
-│       ├── logger.js     # Logging utility
-│       └── utils.js      # Helper functions
-├── test/                 # Test files
-├── index.d.ts            # TypeScript definitions
-└── package.json
-```
 
 ---
 
@@ -305,7 +303,7 @@ EPP_PORT=700
 EPP_USERNAME=your-username
 EPP_PASSWORD=your-password
 EPP_TIMEOUT=30000
-EPP_REJECT_UNAUTHORIZED=false
+EPP_REJECT_UNAUTHORIZED=true
 EPP_SERVICES=urn:ietf:params:xml:ns:domain-1.0,urn:ietf:params:xml:ns:contact-1.0
 EPP_EXTENSIONS=urn:ietf:params:xml:ns:secDNS-1.1
 ```
@@ -407,6 +405,8 @@ epp-cli check-domain mycompany.com
 epp-cli create-contact REG-001 \
   --name "Company Admin" \
   --email admin@mycompany.com \
+  --phone "+1.4155550123" \
+  --address "1 Market St" \
   --city "San Francisco" \
   --country US
 
@@ -434,6 +434,8 @@ done
 ```
 
 ### JSON Output for Scripting
+
+The result goes to stdout and the progress messages to stderr, so the output can be piped.
 
 ```bash
 # Check domain and parse with jq

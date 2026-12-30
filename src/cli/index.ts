@@ -1,10 +1,18 @@
 #!/usr/bin/env node
 import { Command } from "commander";
-import "dotenv/config.js";
+import dotenv from "dotenv";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import EppClient, { EppClientConfig, type CommandResult } from "../lib/index.js";
 import { loadConfig, validateRequiredEnv, type CliFlags } from "./config.js";
 import { logger } from "./logger.js";
+
+// dotenv prints a line to stdout unless it is quiet, which would end up in --json output.
+dotenv.config({ quiet: true });
+
+const { version } = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8")
+) as { version: string };
 
 const program = new Command();
 
@@ -96,7 +104,7 @@ async function withClient<T>(action: (client: EppClient) => Promise<T>): Promise
       console.log(JSON.stringify(result, null, 2));
     } else {
       logger.success("Command completed successfully");
-      logger.info("Result:", JSON.stringify(result, null, 2));
+      if (!globalOpts.quiet) console.log(JSON.stringify(result, null, 2));
     }
 
     // Logout and disconnect
@@ -123,10 +131,10 @@ async function withClient<T>(action: (client: EppClient) => Promise<T>): Promise
 program
   .name("epp-cli")
   .description("EPP (Extensible Provisioning Protocol) command line interface")
-  .version("1.0.0")
+  .version(version, "-v, --version")
   .option("-c, --config <file>", "Load configuration from file")
   .option("--host <hostname>", "EPP server hostname")
-  .option("--port <number>", "EPP server port", "700")
+  .option("--port <number>", "EPP server port (default: 700)")
   .option("-u, --username <user>", "EPP login username")
   .option("-p, --password <pass>", "EPP login password")
   .option("-t, --timeout <ms>", "Command timeout in milliseconds")
