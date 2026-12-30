@@ -1,6 +1,6 @@
 {
   "name": "epp-client",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Modern library and CLI for EPP (Extensible Provisioning Protocol) operations",
   "scripts": {
     "build": "tsc",
@@ -29,11 +29,17 @@
   ],
   "keywords": [
     "epp",
+    "epp-client",
     "domain",
+    "domain-registration",
     "registry",
+    "registrar",
+    "rfc5730",
+    "dnssec",
     "dns",
     "cli"
   ],
+  "homepage": "https://restepp.dev/blog/epp-client-nodejs/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/namewiz/epp-client.git"

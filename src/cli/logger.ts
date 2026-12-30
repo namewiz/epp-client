@@ -27,13 +27,14 @@ const LEVELS: Record<LogLevel, number> = {
   error: 0,
   warn: 1,
   info: 2,
-  success: 3,
-  verbose: 4,
+  success: 2,
+  verbose: 3,
 };
 
+/** Writes to stderr, so that stdout holds only the result and can be piped. */
 class Logger {
   private level: number = LEVELS.info;
-  private useColors: boolean = process.stdout.isTTY ?? false;
+  private useColors: boolean = process.stderr.isTTY ?? false;
 
   setLevel(level: LogLevel | number): void {
     if (typeof level === "string" && LEVELS[level] !== undefined) {
@@ -96,19 +97,19 @@ class Logger {
 
   info(...args: unknown[]): void {
     if (this._shouldLog("info")) {
-      console.log(this._format("info"), ...args);
+      console.error(this._format("info"), ...args);
     }
   }
 
   success(...args: unknown[]): void {
     if (this._shouldLog("success")) {
-      console.log(this._format("success"), ...args);
+      console.error(this._format("success"), ...args);
     }
   }
 
   verbose(...args: unknown[]): void {
     if (this._shouldLog("verbose")) {
-      console.log(this._format("verbose"), ...args);
+      console.error(this._format("verbose"), ...args);
     }
   }
 
